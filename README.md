@@ -1,6 +1,28 @@
 # Sales Forecasting using Machine Learning
 
-A comparative study of Linear Regression and Random Forest Regressor on the Superstore Sales Dataset.
+[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)](https://www.python.org/) [![scikit-learn](https://img.shields.io/badge/scikit--learn-1.3%2B-orange)](https://scikit-learn.org/) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+A comparative study of **Linear Regression** and **Random Forest Regressor** on the Superstore Sales Dataset (~10K transactions, 2014–2017). The tuned Random Forest improves test-set MAE by **~12%** over the linear baseline (R² 0.36 → 0.41) and exposes/fixes a textbook overfitting issue in the default RF (train R² 0.91 → test 0.38) — making this project a useful demonstration of *why hyperparameter tuning and cross-validation matter*, not just a results dump.
+
+![Monthly sales trend 2014–2017](images/monthly_sales_trend.png)
+
+## Highlights
+
+| Model | MAE ($) | RMSE ($) | R² (test) | R² (train) |
+|---|---|---|---|---|
+| Linear Regression (baseline) | 183.11 | 339.01 | 0.3615 | 0.3640 |
+| Random Forest (default) | 173.05 | 335.32 | 0.3753 | 0.9073 (overfit) |
+| **Random Forest (tuned)** | **160.88** | **324.90** | **0.4135** | 0.6490 |
+
+![Model comparison — MAE / RMSE / R²](images/model_comparison.png)
+
+5-fold cross-validation confirms stability: LR R² = 0.36 ± 0.03, tuned RF R² = 0.38 ± 0.03.
+
+![Top 15 feature importances from tuned Random Forest](images/feature_importance.png)
+
+The most striking finding: **product mix (Category + Sub-Category) collectively dominates `Discount`** in feature importance. Order quantity is the strongest single predictor (~20% importance); discount sits at #8 (~4%).
+
+See [project_report.md](project_report.md) for the full report and [Sales_Forecasting_ML.ipynb](Sales_Forecasting_ML.ipynb) for the executable pipeline (renders directly on GitHub with all outputs and plots).
 
 ## What this project does
 
@@ -21,8 +43,10 @@ Builds an end-to-end ML pipeline:
 .
 ├── Sales_Forecasting_ML.ipynb   # Main notebook — open this
 ├── Sample - Superstore.csv      # Dataset (download from Kaggle, see below)
+├── images/                      # Generated plots used in this README
 ├── requirements.txt             # Python dependencies
 ├── project_report.md            # Final project report
+├── LICENSE                      # MIT License
 └── README.md                    # This file
 ```
 
