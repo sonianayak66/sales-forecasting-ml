@@ -1,53 +1,60 @@
 # Sales Forecasting using Machine Learning
 
-[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)](https://www.python.org/) [![scikit-learn](https://img.shields.io/badge/scikit--learn-1.3%2B-orange)](https://scikit-learn.org/) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)](https://www.python.org/) [![scikit-learn](https://img.shields.io/badge/scikit--learn-1.3%2B-orange)](https://scikit-learn.org/) [![XGBoost](https://img.shields.io/badge/xgboost-2.0%2B-green)](https://xgboost.readthedocs.io/) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-A comparative study of **Linear Regression** and **Random Forest Regressor** on the Superstore Sales Dataset (~10K transactions, 2014–2017). The tuned Random Forest improves test-set MAE by **~12%** over the linear baseline (R² 0.36 → 0.41) and exposes/fixes a textbook overfitting issue in the default RF (train R² 0.91 → test 0.38) — making this project a useful demonstration of *why hyperparameter tuning and cross-validation matter*, not just a results dump.
+A comparative study of **Linear Regression**, **Random Forest**, and **XGBoost** on the **Rossmann Store Sales** dataset — daily sales for **1,115 German drugstores over 2.5 years (Jan 2013 – Jul 2015, ~1M transactions)**. The tuned XGBoost achieves a **6-week-ahead test-set R² of 0.89** (vs 0.26 for the linear baseline), with time-series cross-validation confirming the result holds across chronological folds.
 
-![Monthly sales trend 2014–2017](images/monthly_sales_trend.png)
+![Monthly sales trend across 1,115 stores (2013–2015)](images/monthly_sales_trend.png)
 
-## Highlights
+## Headline results
 
-| Model | MAE ($) | RMSE ($) | R² (test) | R² (train) |
+Test set: **last 6 weeks** of available data (chronologically held out, not random).
+
+| Model | MAE (€) | RMSE (€) | R² (test) | R² (train) |
 |---|---|---|---|---|
-| Linear Regression (baseline) | 183.11 | 339.01 | 0.3615 | 0.3640 |
-| Random Forest (default) | 173.05 | 335.32 | 0.3753 | 0.9073 (overfit) |
-| **Random Forest (tuned)** | **160.88** | **324.90** | **0.4135** | 0.6490 |
+| Linear Regression (baseline) | 1,953.82 | 2,632.51 | 0.2573 | 0.2174 |
+| Random Forest (default) | 718.51 | 1,044.50 | 0.8831 | 0.9875 |
+| Random Forest (tuned) | 714.91 | 1,038.23 | 0.8845 | 0.9882 |
+| XGBoost (default) | 981.99 | 1,339.32 | 0.8078 | 0.8632 |
+| **XGBoost (tuned)** | **702.53** | **1,016.45** | **0.8893** | 0.9634 |
 
 ![Model comparison — MAE / RMSE / R²](images/model_comparison.png)
 
-5-fold cross-validation confirms stability: LR R² = 0.36 ± 0.03, tuned RF R² = 0.38 ± 0.03.
+5-fold **time-series cross-validation** (TimeSeriesSplit, not random KFold) on a 200K-row sample:
 
-![Top 15 feature importances from tuned Random Forest](images/feature_importance.png)
+| Model | R² (mean ± sd) | RMSE (mean ± sd) |
+|---|---|---|
+| Linear Regression | 0.2165 ± 0.0059 | €2,750.66 ± €14.19 |
+| XGBoost (tuned) | **0.9020 ± 0.0240** | **€965.30 ± €109.63** |
 
-The most striking finding: **product mix (Category + Sub-Category) collectively dominates `Discount`** in feature importance. Order quantity is the strongest single predictor (~20% importance); discount sits at #8 (~4%).
+## What's interesting in the model
 
-See [project_report.md](project_report.md) for the full report and [Sales_Forecasting_ML.ipynb](Sales_Forecasting_ML.ipynb) for the executable pipeline (renders directly on GitHub with all outputs and plots).
+![Top 15 feature importances from tuned XGBoost](images/feature_importance.png)
 
-## What this project does
+- **`StoreType_b` is the single most important feature (~27%).** Type-B stores have a categorically different sales profile from the rest — visible directly in the EDA, where their average daily sales dwarf the other types.
+- **`Promo` is #2 (~12%).** A simple binary flag, but EDA shows it roughly doubles mean daily sales when active.
+- **`CompetitionDistance` and `Promo2` matter** — both modulate baseline sales materially.
+- **The Linear Regression baseline is fundamentally inadequate (R² ≈ 0.26).** Sales effects in this domain are non-linear and interaction-heavy: the impact of a promotion depends on store type, day of week, holiday status, etc. A tree ensemble is the right tool.
 
-Builds an end-to-end ML pipeline:
+## Why this dataset / what makes the project credible
 
-1. Loads & cleans the Superstore retail transaction dataset
-2. Engineers temporal features from order dates
-3. Runs exploratory data analysis with rich visualisations
-4. Trains a **Linear Regression** baseline
-5. Trains a **Random Forest Regressor** and tunes it via **GridSearchCV**
-6. Validates with **5-fold cross-validation**
-7. Compares all models on **MAE, RMSE, R²**
-8. Extracts **feature importance** for business insight
+- **True time-series forecasting**, not transaction-level regression: the test set is 6 weeks of *future* days the model has never seen — the realistic setting for actual deployment.
+- **Three-model benchmarking** (LR / RF / XGBoost) with hyperparameter tuning on the two tree models.
+- **Time-series cross-validation** rather than random KFold — random splits leak future information into training and inflate scores; we don't do that.
+- **`Customers` excluded as a feature** to avoid target leakage (in the real Rossmann competition, customer count is also a target).
 
 ## Project structure
 
 ```
 .
-├── Sales_Forecasting_ML.ipynb   # Main notebook — open this
-├── Sample - Superstore.csv      # Dataset (download from Kaggle, see below)
-├── images/                      # Generated plots used in this README
-├── requirements.txt             # Python dependencies
-├── project_report.md            # Final project report
-├── LICENSE                      # MIT License
-└── README.md                    # This file
+├── Sales_Forecasting_ML.ipynb     # Main notebook — open this
+├── train.csv, store.csv           # Auto-downloaded via Kaggle API (not in git)
+├── images/                        # Generated plots used in this README
+├── rossmann_xgb_tuned.joblib      # Saved best model (regenerated by notebook; not in git)
+├── requirements.txt               # Python dependencies
+├── project_report.md              # Final project report
+├── LICENSE                        # MIT License
+└── README.md                      # This file
 ```
 
 ## Setup
@@ -58,80 +65,47 @@ Builds an end-to-end ML pipeline:
 pip install -r requirements.txt
 ```
 
-If you prefer a virtual environment:
+### 2. Configure the Kaggle API (one-time)
 
-```bash
-python -m venv venv
-# Windows:
-venv\Scripts\activate
-# macOS / Linux:
-source venv/bin/activate
+The notebook auto-downloads the dataset using the Kaggle API. To enable this:
 
-pip install -r requirements.txt
-```
+1. Go to https://www.kaggle.com/settings/api
+2. Click **Create New Token** — provide any name (e.g., "laptop")
+3. Copy the token shown
+4. Save it to one of:
+   - **Linux / macOS:** `~/.kaggle/access_token`
+   - **Windows:** `C:\Users\<YourUser>\.kaggle\access_token`
+5. Accept the competition rules at https://www.kaggle.com/c/rossmann-store-sales/rules
 
-### 2. Configure Kaggle API (one-time)
-
-The notebook will auto-download the dataset using the Kaggle API. To enable this:
-
-1. Go to https://www.kaggle.com/settings/account
-2. Click **Create New API Token** — this downloads a `kaggle.json` file
-3. Place it at:
-   - **Linux / macOS:** `~/.kaggle/kaggle.json` then `chmod 600 ~/.kaggle/kaggle.json`
-   - **Windows:** `C:\Users\<YourUser>\.kaggle\kaggle.json`
-
-### 3. (Fallback) Manual dataset download
-
-If you'd rather not use the Kaggle API, download `Sample - Superstore.csv` manually from:
-
-> https://www.kaggle.com/datasets/vivek468/superstore-dataset-final
-
-and place it in the project root. The notebook will detect the existing file and skip the API call.
-
-### 4. Run the notebook
+### 3. Run the notebook
 
 ```bash
 jupyter notebook Sales_Forecasting_ML.ipynb
 ```
 
-Then **Cell → Run All** to execute every step.
+Then **Cell → Run All**. The notebook will auto-download the data on the first run.
 
 ## Expected runtime
 
 | Step | Time on a modern laptop |
 |------|------------------------|
-| Data loading & EDA | < 30 sec |
-| Linear Regression | < 5 sec |
-| Random Forest (default) | ~ 30 sec |
-| GridSearchCV (24 combinations × 3 folds = 72 fits) | 5–15 min |
-| 5-fold cross-validation | 2–5 min |
-| **Total** | **~ 10–25 min** |
-
-To run faster while iterating, reduce the grid in **Section 11**:
-
-```python
-param_grid = {
-    'regressor__n_estimators':      [100],
-    'regressor__max_depth':         [10, 20],
-    'regressor__min_samples_split': [2],
-    'regressor__min_samples_leaf':  [1],
-}
-```
-
-## Results summary (actual run, scikit-learn 1.8, `random_state=42`)
-
-| Model | MAE ($) | RMSE ($) | R² (test) | R² (train) |
-|-------|---------|----------|-----------|------------|
-| Linear Regression (baseline) | 183.11 | 339.01 | 0.3615 | 0.3640 |
-| Random Forest (default) | 173.05 | 335.32 | 0.3753 | 0.9073 (overfit) |
-| **Random Forest (tuned)** | **160.88** | **324.90** | **0.4135** | 0.6490 |
-
-The tuned RF improves MAE by ~12% over the linear baseline and exposes/fixes a severe overfitting issue in the default RF (train R² 0.91 vs test 0.38). 5-fold CV confirms stability (R² std ≈ 0.03). Exact numbers will vary slightly with scikit-learn version. See [project_report.md](project_report.md) for full results and feature-importance breakdown.
+| Data loading & EDA | < 1 min |
+| Linear Regression | ~ 5 sec |
+| Random Forest (default, 50 trees) | ~ 30 sec |
+| RF GridSearchCV (12 combos × 3 folds, 200K-row sample) | 4–6 min |
+| RF refit on full data | ~ 1 min |
+| XGBoost (default + GridSearchCV + refit) | ~ 90 sec |
+| Time-series 5-fold CV | ~ 1 min |
+| **Total** | **~ 9–12 min** |
 
 ## Tools & technologies
 
-`Python 3.9+` · `pandas` · `numpy` · `scikit-learn` · `matplotlib` · `seaborn` · `Jupyter Notebook`
+`Python 3.9+` · `pandas` · `numpy` · `scikit-learn` · `xgboost` · `matplotlib` · `seaborn` · `joblib` · `Jupyter Notebook`
+
+## Project history
+
+This project was originally implemented on the [Superstore Sales Dataset](https://www.kaggle.com/datasets/vivek468/superstore-dataset-final). That earlier version is preserved as a tagged release: [`v1.0-superstore`](https://github.com/sonianayak66/sales-forecasting-ml/releases/tag/v1.0-superstore). The current `main` branch uses the Rossmann dataset, which is a true time-series forecasting problem with richer auxiliary features (promotions, holidays, competitor data) — a better fit for both the project name and the task.
 
 ## License
 
-Submitted as an internship project deliverable. Educational use.
+[MIT](LICENSE) — submitted as an internship project deliverable, free for educational reuse.

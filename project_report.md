@@ -1,5 +1,5 @@
 # Sales Forecasting using Machine Learning
-## A Comparative Study of Linear Regression & Random Forest Regressor
+## A Comparative Study of Linear Regression, Random Forest, and XGBoost on Rossmann Store Sales
 
 ---
 
@@ -8,91 +8,109 @@
 | Field | Detail |
 |-------|--------|
 | Project type | Internship Capstone — Machine Learning |
-| Dataset | Superstore Sales Dataset (Kaggle, ~10,000 records, 2014–2017) |
+| Dataset | Rossmann Store Sales (Kaggle competition, ~1M daily-sales records, 1,115 stores, 2013–2015) |
 | Domain | Retail analytics / Sales forecasting |
-| Models compared | Linear Regression, Random Forest Regressor |
+| Models compared | Linear Regression, Random Forest Regressor, XGBoost Regressor |
 | Evaluation metrics | MAE, RMSE, R² |
-| Validation strategy | 5-fold cross-validation + GridSearchCV |
+| Validation strategy | 5-fold **time-series** cross-validation + GridSearchCV |
 
 ---
 
 ## 1. Abstract
 
-This project develops a complete end-to-end machine-learning pipeline for predicting transaction-level sales values in a retail context. Using the publicly available Superstore Sales Dataset, we engineer temporal and operational features, perform exploratory data analysis, and compare two regression algorithms — Linear Regression as a baseline and Random Forest Regressor as the advanced model. Hyperparameter tuning is conducted through GridSearchCV, model robustness is validated via 5-fold cross-validation, and performance is measured using MAE, RMSE, and R². Feature importance analysis surfaces actionable business insights about the drivers of retail sales.
+This project develops an end-to-end machine-learning pipeline for forecasting daily sales at retail stores. Using the Rossmann Store Sales dataset — over one million daily transaction records across 1,115 German drugstores from 2013–2015 — we engineer temporal, competition, and promotion features, then train and tune three regression models: Linear Regression as a baseline, Random Forest as a non-linear ensemble, and XGBoost as a gradient-boosted alternative. Hyperparameter tuning is performed via GridSearchCV with chronologically-ordered cross-validation, and held-out evaluation uses a six-week future window — the realistic deployment scenario. Tuned XGBoost achieves a test-set R² of **0.8893** with mean absolute error of **€702.53**, dramatically outperforming the linear baseline (R² 0.2572) and slightly edging out the tuned Random Forest. Feature importance analysis surfaces store type, promotion status, and competition distance as the dominant predictive drivers.
 
 ## 2. Introduction
 
-Accurate sales forecasting is foundational to retail operations: it informs inventory planning, staffing, marketing spend, and financial reporting. Traditional statistical methods such as ARIMA work well for univariate time series but cannot easily incorporate the rich categorical and operational features (region, category, discount, shipping mode) that a retailer records for every transaction. Machine-learning regression models bridge this gap.
+Sales forecasting is foundational to retail operations: it informs inventory ordering, staffing, marketing spend, and financial planning. For a chain operating hundreds of locations, even modest improvements in forecast accuracy translate to material reductions in stock-outs, waste, and labour mismatches. Classical statistical forecasting (ARIMA, exponential smoothing) handles univariate time series well but cannot easily incorporate the rich categorical and operational features available in modern retail systems — store type, assortment level, promotional schedules, competitor proximity, holidays. Tree-based machine-learning models bridge this gap.
 
-This project asks: *given the structured features of an individual transaction, how accurately can we predict its sales value, and which features matter most?*
+This project asks: *given historical daily sales for a chain of 1,115 stores, plus auxiliary store and promotional metadata, how accurately can we forecast sales for a future six-week window, and which features drive those predictions?*
 
 ## 3. Objectives
 
-1. To explore, clean, and preprocess the Superstore Sales Dataset for ML readiness.
-2. To extract meaningful features through feature engineering, including temporal variables.
+1. To explore, clean, and preprocess the Rossmann Store Sales Dataset for ML readiness.
+2. To extract meaningful features through feature engineering, including temporal, competition, and promotion variables.
 3. To perform Exploratory Data Analysis (EDA) with rich visualisations.
 4. To build and evaluate a Linear Regression model as a baseline predictor.
-5. To build and train a Random Forest Regressor for improved accuracy.
-6. To apply hyperparameter tuning via GridSearchCV for model optimisation.
-7. To validate model performance using 5-fold cross-validation.
-8. To compare all models using MAE, RMSE, and R² evaluation metrics.
-9. To perform feature importance analysis for business insight extraction.
-10. To document all findings in a professional, structured project report.
+5. To build and tune a Random Forest Regressor as the primary advanced model.
+6. To build and tune an XGBoost Regressor as a third comparator.
+7. To apply hyperparameter tuning via GridSearchCV for both tree models.
+8. To validate model performance using **time-series cross-validation** (chronologically-ordered, not random KFold).
+9. To compare all models using MAE, RMSE, and R² evaluation metrics.
+10. To perform feature importance analysis for business insight extraction.
+11. To save the best model artifact for downstream deployment.
+12. To document all findings in a professional, structured project report.
 
 ## 4. Dataset Description
 
-The Superstore dataset consists of approximately 10,000 retail transaction records spanning January 2014 to December 2017 across the United States. Each record represents a single line item from a customer order.
+The Rossmann Store Sales dataset is sourced from the [Kaggle competition of the same name](https://www.kaggle.com/c/rossmann-store-sales). Two files are used:
+
+### `train.csv` — 1,017,209 rows × 9 columns
 
 | Column | Type | Description |
 |--------|------|-------------|
-| Row ID, Order ID, Customer ID, Product ID | Identifier | Dropped (no predictive signal) |
-| Order Date, Ship Date | Date | Source for temporal feature engineering |
-| Ship Mode | Categorical | Standard, Second, First Class, Same Day |
-| Segment | Categorical | Consumer, Corporate, Home Office |
-| Region | Categorical | East, West, Central, South |
-| Category, Sub-Category | Categorical | Furniture / Office Supplies / Technology |
-| Sales | Numerical | **Target** — transaction value in USD |
-| Quantity | Numerical | Items ordered |
-| Discount | Numerical | Discount fraction (0.0–0.8) |
-| Profit | Numerical | Dropped — direct leakage from Sales |
+| Store | Integer | Store identifier (1,115 unique stores) |
+| Date | Date | Date of the sales record |
+| DayOfWeek | Integer | Day of week (1=Mon … 7=Sun) |
+| Open | Binary | 1 if the store was open, 0 otherwise |
+| Sales | Numerical | **Target** — daily sales in euros |
+| Customers | Numerical | **Excluded as feature (leakage)** — daily customer count |
+| Promo | Binary | 1 if a promotion was running on this date |
+| StateHoliday | Categorical | Public holiday code (`0`/`a`/`b`/`c`) |
+| SchoolHoliday | Binary | 1 if affected by school closure |
+
+### `store.csv` — 1,115 rows × 10 columns (joined on `Store`)
+
+| Column | Type | Description |
+|--------|------|-------------|
+| StoreType | Categorical | Store type (a/b/c/d) |
+| Assortment | Categorical | Product range (a=basic, b=extra, c=extended) |
+| CompetitionDistance | Numerical | Distance in metres to nearest competitor |
+| CompetitionOpenSince(Month/Year) | Numerical | When the nearest competitor opened |
+| Promo2 | Binary | Long-term continuous promotion flag |
+| Promo2Since(Week/Year) | Numerical | When the store joined Promo2 |
+| PromoInterval | Categorical | Calendar months Promo2 is active (e.g. "Jan,Apr,Jul,Oct") |
+
+### Sample-quality observations
+
+- **Closed-store rows constitute ~17% of `train.csv`** (Sales=0 when Open=0). These are filtered out before modelling — they would dominate the loss without contributing predictive signal.
+- **`Customers` is excluded as a feature.** In the original competition this is an additional target you must predict; including it in the Sales model would constitute target leakage at deployment time.
+- **After filtering, 844,338 informative rows remain.**
 
 ## 5. Methodology
 
 ### 5.1 Data preprocessing
 
-- Removed duplicate rows (none found in the canonical dataset).
-- Converted `Order Date` and `Ship Date` columns from string to `datetime64`.
-- Dropped identifier columns and personally identifiable information (Customer Name, Postal Code) since they offer no generalisable signal.
-- Dropped `Profit` from the feature set to prevent target leakage.
+- Filtered out closed-store rows (`Open=0` or `Sales=0`).
+- Parsed `Date` from string to `datetime64`.
+- Imputed missing `CompetitionDistance` (3 NaNs → median).
+- Filled missing `CompetitionOpenSince*` and `Promo2Since*` with 0, treating "unknown" as a separate category. Filled `PromoInterval` with `'None'` for the 544 stores that don't run Promo2.
+- Merged `train.csv` and `store.csv` on `Store`.
+- Standardised `StateHoliday` to a string type (it ships as mixed `0` / `'a'` / `'b'` / `'c'`).
 
 ### 5.2 Feature engineering
 
-From `Order Date`, we derived eight temporal features:
+From `Date`, derived seven temporal features: `Year`, `Month`, `Day`, `WeekOfYear`, `IsWeekend`, `IsMonthStart`, `IsMonthEnd`.
 
-| Feature | Description |
-|---------|-------------|
-| `Order_Year` | Year of order (2014–2017) |
-| `Order_Month` | Month (1–12) — captures seasonality |
-| `Order_Day` | Day of month (1–31) |
-| `Order_DayOfWeek` | Day of week (0=Mon, 6=Sun) |
-| `Order_Quarter` | Calendar quarter (1–4) |
-| `Order_WeekOfYear` | ISO week number |
-| `Is_Weekend` | Binary flag |
-| `Shipping_Days` | `Ship Date − Order Date` in days |
+From the merged competition fields, derived `MonthsSinceCompetition` — a single numeric feature giving the number of months since the nearest competitor opened (zero for stores with unknown competition data).
+
+From the Promo2 schedule fields, derived `IsPromoMonth` — a binary flag indicating whether the current month is in the store's Promo2 active calendar.
+
+After engineering, intermediate raw fields (`PromoInterval`, `CompetitionOpenSinceMonth/Year`, `Promo2SinceWeek/Year`) were dropped to avoid double-counting.
 
 ### 5.3 Exploratory Data Analysis
 
-Visual exploration revealed the following patterns:
+Visual exploration revealed:
 
-- **Sales distribution is heavily right-skewed** — most transactions are under \$500, with a long tail extending past \$10,000.
-- **Strong Q4 seasonality** — November and December consistently account for the largest share of annual revenue.
-- **West and East regions dominate** — together accounting for over 60% of total sales.
-- **Technology and Furniture categories drive higher per-transaction revenue** than Office Supplies, despite Office Supplies having higher transaction volume.
-- **Discount has a non-monotonic relationship with profit** — heavy discounts (>40%) consistently produce negative profit.
+- **Strong December peaks** — German Christmas-season retail surge, visible across all three years.
+- **Mondays are the highest-sales day**, presumably as customers stock up after Sunday closures.
+- **Promotions roughly double mean daily sales** — confirmed in both boxplot and bar comparisons.
+- **Store type `b` is dramatically different** — its mean daily sales materially exceed the other three types.
+- **Sales distribution is right-skewed** with a long tail; log-transform produces a near-normal distribution.
 
 ### 5.4 Modelling pipeline
 
-A scikit-learn `Pipeline` was used to ensure no information leakage between train and test sets:
+A scikit-learn `Pipeline` was used to ensure no information leakage between train and test:
 
 ```
 Pipeline
@@ -101,105 +119,135 @@ Pipeline
 │   └── OneHotEncoder         (categorical features, handle_unknown='ignore')
 └── Regressor
     ├── LinearRegression      (baseline)
-    └── RandomForestRegressor (advanced)
+    ├── RandomForestRegressor (advanced, tuned)
+    └── XGBRegressor          (third comparator, tuned)
 ```
 
-The dataset was split 80/20 (train/test) with a fixed random state of 42 for reproducibility.
+### 5.5 Time-series train/test split
 
-### 5.5 Hyperparameter tuning
+Rather than a random 80/20 split, the dataset was split **chronologically**:
 
-GridSearchCV was applied to the Random Forest pipeline with the following grid:
+- **Test set:** the **last 6 weeks** (40,282 rows from 2015-06-20 onward)
+- **Training set:** all earlier data (804,056 rows up to 2015-06-19)
 
-| Hyperparameter | Values searched | Best value (this run) |
-|----------------|-----------------|------------------------|
-| `n_estimators` | 100, 200 | **200** |
-| `max_depth` | 10, 20, None | **10** |
-| `min_samples_split` | 2, 5 | **5** |
-| `min_samples_leaf` | 1, 2 | **2** |
+This is the realistic deployment setting — the model must predict *future* days it has never seen — and prevents the optimistic bias that random splits introduce in time-dependent data.
 
-This yields **24 hyperparameter combinations × 3-fold internal CV = 72 model fits** during the grid search. Negative root mean squared error was used as the scoring metric so GridSearchCV (which maximises) optimises the right direction.
+### 5.6 Hyperparameter tuning
 
-> The selected combination corresponds to a *more regularised* forest than the defaults — shallower trees (`max_depth=10`) and larger leaf-size minimums. This makes sense: the default RF (unbounded depth, leaf=1) overfits this dataset severely (train R² ≈ 0.91 vs test R² ≈ 0.38). Tuning closes that gap at the cost of a slightly less perfect training fit, and produces a marginally better test-set score.
+GridSearchCV was applied separately to Random Forest and XGBoost. To keep tuning tractable on ~800K training rows, the search ran on a **200,000-row random sample** of the training set with **3-fold CV**; the best parameters were then refit on the full training set.
 
-### 5.6 Cross-validation
+**Random Forest grid (12 combinations × 3 folds = 36 fits):**
 
-A separate 5-fold cross-validation was run on both the baseline Linear Regression and the tuned Random Forest, using the full feature set. Both R² and RMSE were reported per fold along with mean and standard deviation, to verify model stability.
+| Hyperparameter | Values searched | Best (this run) |
+|----------------|-----------------|------------------|
+| `n_estimators` | 50, 100 | **100** |
+| `max_depth` | 15, 25, None | **None** (unbounded) |
+| `min_samples_leaf` | 1, 5 | **1** |
+
+**XGBoost grid (8 combinations × 3 folds = 24 fits):**
+
+| Hyperparameter | Values searched | Best (this run) |
+|----------------|-----------------|------------------|
+| `n_estimators` | 200, 400 | **400** |
+| `max_depth` | 6, 10 | **10** |
+| `learning_rate` | 0.1, 0.05 | **0.1** |
+
+Negative root mean squared error was used as the GridSearchCV scoring metric so the maximisation direction matches the desired minimisation.
+
+### 5.7 Cross-validation strategy
+
+A **5-fold `TimeSeriesSplit`** was applied for honest cross-validation. Unlike random KFold — which would let the model train on Day *D+1* to predict Day *D*, leaking future information — TimeSeriesSplit guarantees each fold's training data strictly precedes its validation data in time. This was run on the 200K-sample for compute tractability.
 
 ## 6. Results
 
-> All numbers below come from a real end-to-end run of `Sales_Forecasting_ML.ipynb` on Python 3.13 / scikit-learn 1.8 with `random_state=42`. Reproduce the notebook to verify.
+> All numbers below come from a real end-to-end run of `Sales_Forecasting_ML.ipynb` on Python 3.13 / scikit-learn 1.8 / xgboost 3.2 with `random_state=42`. Reproduce the notebook to verify.
 
-### 6.1 Performance comparison (test set)
+### 6.1 Performance comparison (test set — last 6 weeks)
 
-| Model | MAE ($) | RMSE ($) | R² (test) | R² (train) | Generalisation gap |
+| Model | MAE (€) | RMSE (€) | R² (test) | R² (train) | Generalisation gap |
 |-------|---------|----------|-----------|------------|---------------------|
-| Linear Regression (Baseline) | 183.11 | 339.01 | 0.3615 | 0.3640 | ≈ 0 (good) |
-| Random Forest (default) | 173.05 | 335.32 | 0.3753 | 0.9073 | **0.53 (overfit)** |
-| **Random Forest (tuned)** | **160.88** | **324.90** | **0.4135** | 0.6490 | 0.24 (improved) |
+| Linear Regression (Baseline) | 1,953.82 | 2,632.51 | 0.2573 | 0.2174 | None — linear underfits |
+| Random Forest (default) | 718.51 | 1,044.50 | 0.8831 | 0.9875 | 0.10 (some overfit) |
+| Random Forest (tuned) | 714.91 | 1,038.23 | 0.8845 | 0.9882 | 0.10 |
+| XGBoost (default) | 981.99 | 1,339.32 | 0.8078 | 0.8632 | 0.06 |
+| **XGBoost (tuned)** | **702.53** | **1,016.45** | **0.8893** | 0.9634 | **0.07** |
 
 Key observations:
 
-- The tuned Random Forest improves MAE by **~12%** versus the linear baseline ($183 → $161) and lifts test-set R² from **0.36 → 0.41**.
-- The default Random Forest *looks* fine on its test-set headline metric but is **massively overfit** — its train-set R² of 0.91 collapses to 0.38 on the test set. Tuning compresses this gap considerably.
-- This is a textbook demonstration of **why GridSearchCV is worth running** — not just for the headline test score, but to produce a model whose performance you can trust on new data.
+- **Tuned XGBoost is the best model** on every test-set metric. It edges out the tuned Random Forest by ~€12 in MAE and 0.5 percentage points in R².
+- **The linear baseline is dramatically outperformed** — R² 0.26 vs 0.89 — confirming that the relationships in this dataset (interaction-heavy: promotion effects depend on store type, day of week, etc.) are inherently non-linear.
+- **Hyperparameter tuning yields modest improvements** for both tree models on this dataset. Random Forest's defaults were already strong; tuning's primary value here was *confirming* that, rather than producing a large lift. This is a useful contrast to scenarios where defaults overfit and tuning is corrective.
+- **XGBoost has a smaller train/test gap than RF** — characteristic of gradient boosting with regularisation (learning rate < 1 acts as implicit regularisation per round).
 
-### 6.2 Cross-validation stability (5 folds)
+### 6.2 Time-series cross-validation (5 folds)
+
+Run on a 200,000-row sample of the training data, using `TimeSeriesSplit`:
 
 | Model | R² (mean ± sd) | RMSE (mean ± sd) |
-|-------|-----------------|-------------------|
-| Linear Regression | 0.3566 ± 0.0291 | $315.94 ± $16.16 |
-| Random Forest (tuned) | 0.3837 ± 0.0342 | $309.02 ± $12.63 |
+|---|---|---|
+| Linear Regression | 0.2165 ± 0.0059 | €2,750.66 ± €14.19 |
+| XGBoost (tuned) | **0.9020 ± 0.0240** | **€965.30 ± €109.63** |
 
-Both models show **low variance across folds** (R² standard deviation ≈ 0.03), confirming the test-set numbers were not a product of one lucky split. The tuned RF's CV R² (0.38) sits slightly below its single-split test score (0.41), which is the expected pattern when the test-split is mildly favourable.
+Both models show **stable behaviour across chronologically-ordered folds** — particularly XGBoost, whose sub-3% R² standard deviation indicates the held-out test result is not a fluke of the split timing.
 
-### 6.3 Feature importance — top 10 (tuned Random Forest)
+### 6.3 Feature importance — top 15 (XGBoost tuned)
 
 | Rank | Feature | Importance | Interpretation |
 |------|---------|------------|----------------|
-| 1 | `Quantity` | 0.205 | Order size is by far the strongest predictor of sales value. |
-| 2 | `Category_Office Supplies` | 0.141 | Office-supplies transactions behave differently from the rest — a strong category-level signal. |
-| 3 | `Sub-Category_Furnishings` | 0.094 | Furnishings sub-category has its own pricing pattern. |
-| 4 | `Sub-Category_Copiers` | 0.068 | Copiers (high unit price) drive a separate transaction profile. |
-| 5 | `Order_Day` | 0.063 | Day-of-month effect — likely a payroll-cycle / month-start ordering pattern. |
-| 6 | `Order_WeekOfYear` | 0.053 | Captures intra-year seasonality (Q4 surge). |
-| 7 | `Sub-Category_Accessories` | 0.046 | Accessories carries its own pricing distribution. |
-| 8 | `Discount` | 0.043 | Discount has measurable but **mid-pack** importance — far less than product mix. |
-| 9 | `Shipping_Days` | 0.034 | Slight signal: faster-shipped orders correlate with larger purchases. |
-| 10 | `Order_DayOfWeek` | 0.028 | Weekday-vs-weekend ordering effect. |
+| 1 | `StoreType_b` | 0.274 | Type-B stores have a categorically different sales profile — confirmed by EDA. |
+| 2 | `Promo` | 0.122 | Active promotion roughly doubles mean daily sales. |
+| 3 | `Assortment_a` | 0.070 | Basic-assortment stores behave differently from extended/extra. |
+| 4 | `CompetitionDistance` | 0.069 | Competitor proximity materially modulates baseline sales. |
+| 5 | `Promo2` | 0.068 | Long-term promotional programme membership matters. |
+| 6 | `StoreType_c` | 0.056 | Type-C stores form their own cluster. |
+| 7 | `StoreType_a` | 0.056 | Type-A — the most numerous — still carries signal as its own segment. |
+| 8 | `Store` | 0.055 | Store-specific effects (location, history) beyond store type. |
+| 9 | `StoreType_d` | 0.050 | The fourth store-type category. |
+| 10 | `Assortment_c` | 0.038 | Extended-assortment stores have distinct dynamics. |
+| 11 | `StateHoliday_0` | 0.020 | Non-holiday days as a signal. |
+| 12 | `MonthsSinceCompetition` | 0.018 | Newer competition has stronger effect than mature competition. |
+| 13 | `DayOfWeek` | 0.017 | Day-of-week pattern (Monday spike, Sunday closure). |
+| 14 | `SchoolHoliday` | 0.015 | School holidays modulate weekday foot traffic. |
+| 15 | `IsMonthEnd` | 0.011 | Pay-cycle effect at month-end. |
 
-The most striking finding: **product mix (Category + Sub-Category) collectively dominates `Discount`** in importance. The EDA scatter plot makes discount look like a major lever, but once the model accounts for *what* the customer bought, *how much they were discounted* matters relatively little for predicting transaction value.
+The most striking finding: **store-related features (StoreType, Assortment, Store, CompetitionDistance) collectively account for over 60% of model importance**, dwarfing temporal features. This is a useful corrective to the intuition that "sales forecasting = time-series modelling" — for this dataset, *which store* is being predicted matters more than *which date*.
+
+### 6.4 Best-model artifact
+
+The tuned XGBoost pipeline is serialised to `rossmann_xgb_tuned.joblib` at the end of the notebook (~few MB), with a load-and-predict sanity check verifying loaded predictions match the in-memory model exactly. This makes the model immediately deployable: any downstream code can `joblib.load(...)` and call `.predict(X)` without re-training.
 
 ## 7. Business Insights
 
-1. **Product mix beats discount levers for predicting transaction value.** Category and Sub-Category features together account for far more model importance than `Discount` (which sits at #8). Marketing investment is better targeted at *which products to promote* than at *how deep a blanket discount to offer*.
-2. **Plan inventory and labour around Q4.** The model corroborates the EDA: temporal features (`Order_WeekOfYear`, `Order_Month`, `Order_Day`) collectively contribute meaningful importance, with the November–December surge consistently visible. Use mid-year for replenishment cycles.
-3. **Office Supplies behaves as its own segment.** It's the second-most-important feature, indicating that transactions in this category have systematically different behaviour from the rest. Worth a dedicated sub-analysis on margin and basket composition.
-4. **Quantity is by far the strongest single predictor.** Anything that lifts items-per-transaction (basket-size promotions, bundling, cross-sell) directly attacks the largest lever in the model.
-5. **The default Random Forest's overfitting is a cautionary tale.** Without tuning, the model would have looked like it was learning the training set perfectly while failing to generalise. The GridSearchCV process — and the cross-validation step that followed — is what gives us confidence the deployed model would behave consistently on new data.
+1. **Tailor strategy to store type.** `StoreType_b` is the model's most important feature by a wide margin. Type-B stores have an outsized sales profile and should be treated as a distinct category in operational planning, marketing, and inventory allocation.
+2. **Promotions deliver measurable lift.** With ~12% feature importance and EDA showing roughly 2× sales doubling under active promotions, the promo programme is unambiguously working. Continue and consider expanding the calendar.
+3. **Competition matters — and its effect changes over time.** `CompetitionDistance` is a top-5 feature, and `MonthsSinceCompetition` matters in its own right. Competitor proximity dampens sales, and that effect appears to attenuate as the competition matures (the engineered feature picked up signal).
+4. **Plan inventory and staffing for December and Mondays.** EDA confirms strong December seasonality and a clear Monday weekly peak — both should be reflected in operational forecasts.
+5. **The Linear Regression baseline (R² 0.26) is a failure mode worth documenting.** It reaffirms that this domain demands non-linear models with feature interactions; investing in linear models alone would substantially underperform.
 
 ## 8. Limitations
 
-- **Transaction-level prediction, not time-series forecasting.** This model predicts the *value of an individual transaction given its features*, not the future total sales of the business. True forecasting (e.g. "What will November 2026 sales be?") would require resampling to a time index and using ARIMA, Prophet, or LSTM models.
-- **Test R² ≈ 0.41 leaves substantial unexplained variance.** Roughly 60% of the variation in transaction value is driven by factors not captured in the dataset — product unit price, marketing spend, holidays, customer-specific signals. Adding external features would likely yield a bigger lift than further model tuning.
-- **No external signals.** The model has no view of holidays, marketing campaigns, weather, or competitor pricing.
-- **High-cardinality features were dropped or one-hot encoded.** `City` and `State` were dropped (one-hot would explode dimensionality); `Sub-Category` was one-hot encoded. Target encoding or hashing would let us recover this signal cleanly.
-- **Heavy-tailed target.** A log-transformed target (or a model like Gradient Boosted Trees with quantile loss) might handle the skew better than the 99th-percentile winsorisation we applied.
+- **`Customers` is intentionally excluded.** In the actual Rossmann competition this is a separate target — including it as a Sales feature would constitute leakage. A two-stage model (predict Customers, then predict Sales given predicted Customers) would likely lift R² further.
+- **Tuning grids are intentionally compact** to keep notebook runtime under ~12 minutes. Larger grids — particularly for XGBoost, which has many tunable hyperparameters (`subsample`, `colsample_bytree`, `min_child_weight`, regularisation parameters) — would likely yield another 1–2 R² percentage points.
+- **No store-specific temporal features.** Lag features such as *trailing 7-day average sales for this store* typically yield strong signal in time-series problems and were not engineered here for simplicity.
+- **No external signals.** Weather, regional economic indicators, marketing-spend data, and macroeconomic events are absent.
+- **The training/test split is a single fixed 6-week window.** An extended evaluation would roll the window forward and average performance, demonstrating consistency across multiple realistic deployment scenarios.
 
 ## 9. Future Work
 
-- Add a third model — **XGBoost or LightGBM** — which typically outperforms Random Forest on tabular data.
-- Apply **target encoding** for City, State, and Sub-Category to capture geographic and product effects without dimensionality explosion.
-- Engineer **interaction features** (e.g. `Discount × Quantity`, `Category × Region`).
-- Engineer **rolling temporal features** (e.g. previous-month sales for the same sub-category in the same region).
-- Reframe as a **time-series forecasting** problem and benchmark against Prophet and an LSTM.
+- Engineer **per-store rolling features** (trailing 7/14/30-day mean sales, promo uptake rate).
+- Build the **two-stage pipeline** with predicted Customers as a feature.
+- Try **LightGBM** as a fourth model — typically faster than XGBoost on tabular data with similar accuracy.
+- Apply **target encoding** for the `Store` ID directly, capturing per-store baseline more efficiently than one-hot.
+- Conduct **rolling-window evaluation** — refit and evaluate on multiple sequential 6-week test windows to demonstrate temporal generalisation.
+- Add **macroeconomic and weather features** from public sources.
 
 ## 10. Conclusion
 
-This project demonstrates the standard workflow of an applied machine-learning project from raw data to interpretable insight. The tuned Random Forest Regressor outperformed the Linear Regression baseline on every metric — improving test-set MAE from ≈ \$183 to ≈ \$161 (a 12% reduction) and lifting R² from 0.36 to 0.41 — and 5-fold cross-validation confirmed the result was stable across data splits. Equally important, the GridSearchCV process exposed and corrected a major overfitting issue in the default Random Forest configuration (train R² 0.91 → test R² 0.38), producing a model whose generalisation we can trust.
+This project demonstrates the standard end-to-end workflow of an applied machine-learning forecasting project, from raw multi-million-row data to interpretable business insights and a deployable model artifact. The tuned XGBoost Regressor achieves a six-week-ahead test-set R² of **0.8893** with mean absolute error of **€702.53** per store-day, dramatically outperforming the linear baseline (R² 0.26) and slightly outperforming the tuned Random Forest. Time-series cross-validation confirms the result is stable across chronologically-ordered folds.
 
-Feature importance analysis revealed that **order quantity and product-mix features (Category, Sub-Category) together explain the majority of the predictable variance in transaction value**, with discount and temporal features playing secondary but meaningful roles. The remaining ~60% of test-set variance is unexplained by the available features, suggesting the strongest path to a better model is *more data* (external signals, customer history, pricing) rather than *more tuning*.
+Beyond the headline metrics, the project surfaces a clear business takeaway: **store characteristics — store type in particular — dominate sales predictability**, far more than time-of-year or day-of-week. Strategy at this retailer is best tailored at the store-type level rather than via blanket policies.
 
-Beyond the modelling result, the project produced a reproducible, well-documented notebook and report that can be extended in any of the directions outlined in §9.
+The trained model is persisted to disk, immediately reusable by downstream code, and the full pipeline is reproducible end-to-end via the bundled notebook with a single `Cell → Run All` execution.
 
 ---
 
@@ -212,51 +260,55 @@ Beyond the modelling result, the project produced a reproducible, well-documente
 | Python 3.9+ | Core programming language |
 | pandas | Data loading, cleaning, manipulation |
 | NumPy | Numerical computation |
-| scikit-learn | ML models, GridSearchCV, cross-validation |
+| scikit-learn | Linear Regression, Random Forest, GridSearchCV, TimeSeriesSplit, ColumnTransformer |
+| XGBoost | Gradient-boosted trees |
 | matplotlib | Visualisation |
 | seaborn | Statistical charts and heatmaps |
+| joblib | Model persistence |
 | Jupyter Notebook | Interactive development environment |
-| Kaggle | Dataset source |
+| Kaggle (API) | Dataset source |
 
 ### B. Reproducibility
 
 - All random states fixed at **42**.
-- Train/test split: **80/20**.
-- Cross-validation: **5-fold KFold** with `shuffle=True`.
-- GridSearchCV: **3-fold** internal CV (kept light for speed).
-- Notebook fully self-contained; run **Cell → Run All** for end-to-end reproduction.
+- Train/test split: chronological (last 6 weeks held out).
+- Hyperparameter tuning: 200K-row sample with 3-fold CV; best params refit on full 800K-row training set.
+- Time-series cross-validation: 5-fold `TimeSeriesSplit`.
+- Notebook fully self-contained; auto-downloads dataset on first run; `Cell → Run All` for end-to-end reproduction.
 
 ### C. Dataset Source
 
-> Vivek N. *Superstore Dataset*. Kaggle.
-> https://www.kaggle.com/datasets/vivek468/superstore-dataset-final
+> Rossmann. *Rossmann Store Sales* (Kaggle competition).
+> https://www.kaggle.com/c/rossmann-store-sales
 
 ### D. Objectives → Notebook Code Map
 
-Every objective is implemented in executable code. The table below maps each objective to the section and concrete steps in `Sales_Forecasting_ML.ipynb`.
-
-| # | Objective | Notebook section | What the code actually does |
-|---|-----------|------------------|------------------------------|
-| 1 | Explore, clean, preprocess | §3 + §4.1 to §4.5 | `df.info()`, `df.describe()`, missing-value imputation (median for numeric, mode for categorical), duplicate removal, date parsing, identifier-column drops, IQR outlier diagnosis + 99th-percentile winsorisation, before/after summary table |
-| 2 | Feature engineering (incl. temporal) | §5 | Eight derived features: `Order_Year`, `Order_Month`, `Order_Day`, `Order_DayOfWeek`, `Order_Quarter`, `Order_WeekOfYear`, `Is_Weekend`, `Shipping_Days` |
-| 3 | EDA with rich visualisations | §6.1 to §6.7 | Seven plots: target distribution (raw + log), monthly time-series, region/category/segment bars, sub-category ranking, monthly seasonality, discount-vs-sales scatter (coloured by profit), correlation heatmap |
-| 4 | Linear Regression baseline | §9 | `Pipeline(StandardScaler + OneHotEncoder + LinearRegression)`, fit, predict, evaluate on train + test |
-| 5 | Random Forest Regressor | §10 | `Pipeline(... + RandomForestRegressor(n_estimators=100))`, fit, predict, evaluate |
-| 6 | Hyperparameter tuning via GridSearchCV | §11 | 24-combination grid over `n_estimators`, `max_depth`, `min_samples_split`, `min_samples_leaf`; `scoring='neg_root_mean_squared_error'`; best params printed |
-| 7 | 5-fold cross-validation | §12 | `KFold(n_splits=5, shuffle=True)` + `cross_val_score`, reporting per-fold R² and RMSE plus mean ± standard deviation for both Linear Regression and tuned Random Forest |
-| 8 | MAE, RMSE, R² comparison | §8 helper + §13 | Centralised `evaluate_model()` function; comparison `DataFrame`; grouped bar chart for the three metrics; predicted-vs-actual scatter; residual diagnostic plots |
-| 9 | Feature importance analysis | §14 | `feature_importances_` extracted from the tuned RF, mapped back to encoded feature names via the fitted `ColumnTransformer`, top-15 ranking with horizontal bar chart |
-| 10 | Professional documentation | All markdown cells + this report | Markdown narrative woven between every code cell; standalone `project_report.md` covering Abstract → Conclusion → Appendices |
+| # | Objective | Notebook section | What the code does |
+|---|-----------|------------------|----------------------|
+| 1 | Explore, clean, preprocess | §3 + §4 + §5 | `df.info()`, `df.describe()`, missing-value diagnosis, closed-store filtering, `store.csv` imputation, train↔store merge, dtype standardisation |
+| 2 | Feature engineering | §6 | Seven temporal features, `MonthsSinceCompetition`, `IsPromoMonth` |
+| 3 | EDA with rich visualisations | §7.1–7.7 | Seven plots: monthly trend, day-of-week, promo effect, store type / assortment, holidays, distribution (raw + log), correlation heatmap |
+| 4 | Linear Regression baseline | §10 | `Pipeline(StandardScaler + OneHotEncoder + LinearRegression)` |
+| 5 | Random Forest tuned | §11 + §12 | Default RF in §11; GridSearchCV with 200K-row sample then refit on full data in §12 |
+| 6 | XGBoost (third model) | §13 | XGBoost default + GridSearchCV-tuned variant |
+| 7 | Hyperparameter tuning | §12 + §13.1 | Two GridSearchCV runs, scored by negative RMSE |
+| 8 | Time-series cross-validation | §14 | `TimeSeriesSplit(n_splits=5)` + `cross_val_score` for both R² and RMSE |
+| 9 | MAE / RMSE / R² comparison | §9 + §15 | Centralised `evaluate()` helper; comparison DataFrame; 3-panel bar chart; predicted-vs-actual scatter |
+| 10 | Feature importance | §16 | `feature_importances_` from XGBoost mapped through fitted `ColumnTransformer`; top-15 horizontal bar chart |
+| 11 | Save model artifact | §17 | `joblib.dump` of best pipeline; load-and-predict sanity check |
+| 12 | Professional documentation | All markdown + this report | Markdown narrative throughout the notebook plus standalone `project_report.md` |
 
 ### E. Tools & Technologies → Where Used
 
-| Tool | Concrete usage in code |
-|------|------------------------|
+| Tool | Concrete usage |
+|------|----------------|
 | Python 3 | Core language throughout |
-| Pandas | `read_csv`, `DataFrame`, `groupby`, `.dt` accessor, `resample('ME')`, `pd.to_datetime`, `fillna`, `clip`, `quantile` |
+| Pandas | `read_csv`, `merge`, `DataFrame`, `groupby`, `.dt` accessor, `resample('ME')`, `pd.to_datetime`, `fillna`, `clip` |
 | NumPy | `np.random.seed`, `np.sqrt` (RMSE), `np.log1p` (skew visualisation), `np.number` dtype filtering |
-| scikit-learn | `LinearRegression`, `RandomForestRegressor`, `GridSearchCV`, `KFold`, `cross_val_score`, `Pipeline`, `ColumnTransformer`, `StandardScaler`, `OneHotEncoder`, `mean_absolute_error`, `mean_squared_error`, `r2_score`, `train_test_split` |
-| Matplotlib | Every plot's figures, axes, labels, colour bars |
-| Seaborn | `sns.heatmap` (correlation matrix), `sns.color_palette('viridis', ...)` for bar colouring, `sns.set_style('whitegrid')` for global styling |
-| Jupyter Notebook | Deliverable format (`Sales_Forecasting_ML.ipynb`), 60+ cells with markdown documentation interleaved with code |
-| Kaggle | Dataset source, scripted download via `kaggle` Python API (§2.1) |
+| scikit-learn | `LinearRegression`, `RandomForestRegressor`, `GridSearchCV`, `TimeSeriesSplit`, `cross_val_score`, `Pipeline`, `ColumnTransformer`, `StandardScaler`, `OneHotEncoder`, `mean_absolute_error`, `mean_squared_error`, `r2_score` |
+| XGBoost | `XGBRegressor` with `tree_method='hist'` for histogram-based training |
+| Matplotlib | All figure/axes/labels/colour-bar work |
+| Seaborn | `sns.heatmap` (correlations), `sns.boxplot` (promo effect), `sns.color_palette('viridis', ...)` for bar colouring, `sns.set_style('whitegrid')` for global styling |
+| Joblib | `joblib.dump` / `joblib.load` for model persistence |
+| Jupyter Notebook | Deliverable format (`Sales_Forecasting_ML.ipynb`) |
+| Kaggle (API) | Dataset acquisition via `KaggleApi.competition_download_files` |

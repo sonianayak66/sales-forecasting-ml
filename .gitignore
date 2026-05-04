@@ -22,3 +22,14 @@ Thumbs.db
 # Project-local scratch (not part of deliverable)
 _metrics.json
 _run_metrics.py
+_build_notebook.py
+
+# Dataset (auto-downloaded via Kaggle API; not committed to git)
+train.csv
+store.csv
+test.csv
+sample_submission.csv
+*.zip
+
+# Trained model artifact (regenerable; not committed)
+*.joblib
